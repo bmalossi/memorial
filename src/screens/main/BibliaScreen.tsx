@@ -12,6 +12,7 @@ import {
   ActivityIndicator,
   Share,
   Alert,
+  BackHandler,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
@@ -26,7 +27,7 @@ import {
   getStoredBibleVersion,
   setStoredBibleVersion,
 } from '../../lib/bibleData';
-import { BookPickerModal } from '../../components/bible/BookPickerModal';
+import { BookPickerModal, BibleBookSelector } from '../../components/bible/BookPickerModal';
 import { VersionPickerModal } from '../../components/bible/VersionPickerModal';
 import { recordChapterView } from '../../lib/chapterReadingService';
 import { NovoRegistroSheet } from '../../components/memorial/NovoRegistroSheet';
@@ -35,6 +36,8 @@ import { saveUserMemorial } from '../../lib/memorialStore';
 import { attachAiConnectionsToMemorial } from '../../lib/aiConnectionService';
 import { VisualShareModal, VisualShareData } from '../../components/memorial/VisualShareModal';
 import { ConfirmModal } from '../../components/ui';
+import { useReduceMotion } from '../../hooks';
+import { logger } from '../../lib/logger';
 import * as Haptics from 'expo-haptics';
 
 interface Props {
@@ -54,16 +57,23 @@ interface Props {
 export function BibliaScreen({ navigation, route }: Props) {
   const insets = useSafeAreaInsets();
   const { colors, isDark } = useTheme();
+  const reduceMotion = useReduceMotion();
   const s = useMemo(() => getBibliaStyles(colors, isDark), [colors, isDark]);
 
   // Referência do FlatList virtualizado
   const flatListRef = useRef<FlatList>(null);
 
-  // Estado do Livro e Capítulo atual
-  const [currentBookSlug, setCurrentBookSlug] = useState('sl');
-  const [currentChapter, setCurrentChapter] = useState(23);
+  // Estado do Livro e Capítulo atual (null = abertura pela lista de livros)
+  const [currentBookSlug, setCurrentBookSlug] = useState<string | null>(
+    route?.params?.book_slug ?? null
+  );
+  const [currentChapter, setCurrentChapter] = useState<number | null>(
+    route?.params?.book_slug ? (route?.params?.chapter ?? 1) : null
+  );
   const [chapterData, setChapterData] = useState<BibleChapterData | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState<boolean>(Boolean(route?.params?.book_slug));
+
+  const isReading = currentBookSlug !== null && currentChapter !== null;
 
   // Seleção e Destaque de versículo
   const [selectedVerseNum, setSelectedVerseNum] = useState<number | null>(null);
@@ -113,12 +123,12 @@ export function BibliaScreen({ navigation, route }: Props) {
     });
   }, []);
 
-  // Escuta parâmetros de rota (quando o Leitor clica em "Ler passagem" no detalhe do marco)
+  // Escuta parâmetros de rota (quando o Leitor clica em "Ler passagem" ou vem da Busca)
   useEffect(() => {
     if (route?.params?.book_slug) {
       setCurrentBookSlug(route.params.book_slug);
-    }
-    if (route?.params?.chapter) {
+      setCurrentChapter(route.params.chapter ?? 1);
+    } else if (route?.params?.chapter) {
       setCurrentChapter(route.params.chapter);
     }
     if (route?.params?.verse) {
@@ -131,6 +141,12 @@ export function BibliaScreen({ navigation, route }: Props) {
 
   // Carrega os dados do capítulo sempre que mudar o livro, capítulo ou versão
   useEffect(() => {
+    if (!currentBookSlug || currentChapter === null) {
+      setChapterData(null);
+      setLoading(false);
+      return;
+    }
+
     let isMounted = true;
     setLoading(true);
 
@@ -148,9 +164,11 @@ export function BibliaScreen({ navigation, route }: Props) {
 
   // Registra a leitura do capítulo após confirmação de carregamento (com debounce para não poluir em navegação rápida)
   useEffect(() => {
-    if (!chapterData || loading) return;
+    if (!currentBookSlug || currentChapter === null || !chapterData || loading) return;
+    const slug = currentBookSlug;
+    const chapter = currentChapter;
     const timer = setTimeout(() => {
-      recordChapterView(currentBookSlug, currentChapter).catch(() => {});
+      recordChapterView(slug, chapter).catch(() => {});
     }, 2000);
 
     return () => clearTimeout(timer);
@@ -158,13 +176,18 @@ export function BibliaScreen({ navigation, route }: Props) {
 
   // Anima barra flutuante quando um versículo é selecionado/desmarcado
   useEffect(() => {
+    const target = selectedVerseNum !== null ? 1 : 0;
+    if (reduceMotion) {
+      barAnim.setValue(target);
+      return;
+    }
     Animated.spring(barAnim, {
-      toValue: selectedVerseNum !== null ? 1 : 0,
+      toValue: target,
       tension: 100,
       friction: 12,
       useNativeDriver: true,
     }).start();
-  }, [selectedVerseNum]);
+  }, [selectedVerseNum, reduceMotion]);
 
   // Scroll automático suave até o versículo quando recebido por parâmetro ou selecionado
   useEffect(() => {
@@ -183,6 +206,39 @@ export function BibliaScreen({ navigation, route }: Props) {
     }
   }, [selectedVerseNum, loading, chapterData]);
 
+  const handleBackToBooks = useCallback(() => {
+    Haptics.selectionAsync();
+    setCurrentBookSlug(null);
+    setCurrentChapter(null);
+    setChapterData(null);
+    setLoading(false);
+    setSelectedVerseNum(null);
+    setHighlightSource(null);
+    setConnectionExplanation(null);
+    setMarcoTitle(null);
+    setIsSpotlightActive(false);
+  }, []);
+
+  useEffect(() => {
+    if (!isReading || pickerVisible || versionModalVisible || registroSheetVisible || visualShareVisible) {
+      return;
+    }
+
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      handleBackToBooks();
+      return true;
+    });
+
+    return () => sub.remove();
+  }, [
+    isReading,
+    pickerVisible,
+    versionModalVisible,
+    registroSheetVisible,
+    visualShareVisible,
+    handleBackToBooks,
+  ]);
+
   const handleSelectPassage = (book: BibleBookInfo, chapter: number) => {
     setCurrentBookSlug(book.slug);
     setCurrentChapter(chapter);
@@ -190,7 +246,7 @@ export function BibliaScreen({ navigation, route }: Props) {
     setIsSpotlightActive(false);
   };
 
-  const handleToggleVerse = (num: number) => {
+  const handleToggleVerse = useCallback((num: number) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     setSelectedVerseNum((prev) => {
       if (prev === num) {
@@ -200,13 +256,15 @@ export function BibliaScreen({ navigation, route }: Props) {
       setIsSpotlightActive(false);
       return num;
     });
-  };
+  }, []);
 
   const handleToggleFontSize = () => {
-    Animated.sequence([
-      Animated.timing(fontScaleAnim, { toValue: 0.86, duration: 60, useNativeDriver: true }),
-      Animated.spring(fontScaleAnim, { toValue: 1, tension: 350, friction: 8, useNativeDriver: true }),
-    ]).start();
+    if (!reduceMotion) {
+      Animated.sequence([
+        Animated.timing(fontScaleAnim, { toValue: 0.86, duration: 60, useNativeDriver: true }),
+        Animated.spring(fontScaleAnim, { toValue: 1, tension: 350, friction: 8, useNativeDriver: true }),
+      ]).start();
+    }
 
     if (fontSizeLevel === 15) setFontSizeLevel(17);
     else if (fontSizeLevel === 17) setFontSizeLevel(20);
@@ -214,10 +272,12 @@ export function BibliaScreen({ navigation, route }: Props) {
   };
 
   const handleSelectVersion = async (v: BibleVersion) => {
-    Animated.sequence([
-      Animated.timing(versionScaleAnim, { toValue: 0.86, duration: 60, useNativeDriver: true }),
-      Animated.spring(versionScaleAnim, { toValue: 1, tension: 350, friction: 8, useNativeDriver: true }),
-    ]).start();
+    if (!reduceMotion) {
+      Animated.sequence([
+        Animated.timing(versionScaleAnim, { toValue: 0.86, duration: 60, useNativeDriver: true }),
+        Animated.spring(versionScaleAnim, { toValue: 1, tension: 350, friction: 8, useNativeDriver: true }),
+      ]).start();
+    }
 
     setBibleVersion(v);
     await setStoredBibleVersion(v);
@@ -232,22 +292,27 @@ export function BibliaScreen({ navigation, route }: Props) {
     handleSelectVersion(next[bibleVersion]);
   };
 
-  const currentBookInfo = findBook(currentBookSlug) || {
-    name: chapterData?.bookName || 'Salmos',
-    slug: currentBookSlug,
-    testament: 'AT' as const,
-    chapters: 150,
-    abbrev: 'Sl',
-  };
+  const currentBookInfo = currentBookSlug
+    ? findBook(currentBookSlug) || {
+        name: chapterData?.bookName || '',
+        slug: currentBookSlug,
+        testament: 'AT' as const,
+        chapters: 150,
+        abbrev: '',
+      }
+    : null;
 
   // Navegação para capítulo anterior / próximo
-  const canGoPrev = currentChapter > 1;
-  const canGoNext = currentChapter < currentBookInfo.chapters;
+  const canGoPrev = currentChapter !== null && currentChapter > 1;
+  const canGoNext =
+    currentChapter !== null &&
+    currentBookInfo !== null &&
+    currentChapter < currentBookInfo.chapters;
 
   const handlePrevChapter = () => {
     if (canGoPrev) {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-      setCurrentChapter((c) => c - 1);
+      setCurrentChapter((c) => (c !== null ? c - 1 : null));
       setSelectedVerseNum(null);
       setIsSpotlightActive(false);
     }
@@ -256,7 +321,7 @@ export function BibliaScreen({ navigation, route }: Props) {
   const handleNextChapter = () => {
     if (canGoNext) {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-      setCurrentChapter((c) => c + 1);
+      setCurrentChapter((c) => (c !== null ? c + 1 : null));
       setSelectedVerseNum(null);
       setIsSpotlightActive(false);
     }
@@ -290,7 +355,7 @@ export function BibliaScreen({ navigation, route }: Props) {
 
       // Dispara inteligência de conexões bíblicas em background
       attachAiConnectionsToMemorial(saved.id, saved).catch((err) => {
-        __DEV__ && console.log('[Memorial] Conexões em background com aviso:', err);
+        logger.log('[Memorial] Conexões em background com aviso:', err);
       });
 
       setRegistroSheetVisible(false);
@@ -300,7 +365,7 @@ export function BibliaScreen({ navigation, route }: Props) {
         displayRef,
       });
     } catch (err: any) {
-      __DEV__ && console.warn('Erro ao salvar marco da bíblia:', err);
+      logger.warn('Erro ao salvar marco da bíblia:', err);
       setErrorModal({
         visible: true,
         title: 'Erro ao Salvar Marco',
@@ -333,7 +398,7 @@ export function BibliaScreen({ navigation, route }: Props) {
           ]}
         >
           <View style={s.verseNumberWrap}>
-            {isSelected && <Text style={s.verseBullet}>◆</Text>}
+            {isSelected && <View style={s.verseBullet} />}
             <Text
               style={[
                 s.verseNumber,
@@ -360,7 +425,7 @@ export function BibliaScreen({ navigation, route }: Props) {
         </TouchableOpacity>
       );
     },
-    [selectedVerseNum, fontSizeLevel, s]
+    [selectedVerseNum, fontSizeLevel, s, handleToggleVerse]
   );
 
   const renderListHeader = useMemo(() => {
@@ -390,6 +455,7 @@ export function BibliaScreen({ navigation, route }: Props) {
   }, [chapterData, bibleVersion, s]);
 
   const renderListFooter = useMemo(() => {
+    if (currentChapter === null) return null;
     return (
       <View style={s.chapterNavRow}>
         <TouchableOpacity
@@ -445,27 +511,50 @@ export function BibliaScreen({ navigation, route }: Props) {
 
       {/* ── Top Header ── */}
       <View style={s.header}>
-        {/* Seletor de Livro / Capítulo */}
-        <Animated.View style={{ transform: [{ scale: passagePillScale }] }}>
-          <TouchableOpacity
-            onPress={() => setPickerVisible(true)}
-            onPressIn={() =>
-              Animated.spring(passagePillScale, { toValue: 0.95, useNativeDriver: true, tension: 400, friction: 10 }).start()
-            }
-            onPressOut={() =>
-              Animated.spring(passagePillScale, { toValue: 1, useNativeDriver: true, tension: 350, friction: 10 }).start()
-            }
-            style={s.passagePill}
-            activeOpacity={0.85}
-            accessibilityRole="button"
-            accessibilityLabel="Escolher livro e capítulo"
-          >
-            <Text maxFontSizeMultiplier={1.3} style={s.passageText}>
-              {chapterData?.bookName || currentBookInfo.name} {currentChapter}
-            </Text>
-            <Feather name="chevron-down" size={16} color={colors.amber.DEFAULT} />
-          </TouchableOpacity>
-        </Animated.View>
+        {isReading ? (
+          <View style={s.headerLeft}>
+            <TouchableOpacity
+              onPress={handleBackToBooks}
+              style={s.backBooksBtn}
+              hitSlop={{ top: 10, bottom: 10, left: 8, right: 6 }}
+              activeOpacity={0.75}
+              accessibilityRole="button"
+              accessibilityLabel="Voltar à lista de livros da Bíblia"
+            >
+              <Feather name="chevron-left" size={20} color={colors.text.secondary} />
+            </TouchableOpacity>
+
+            {/* Seletor rápido de Livro / Capítulo */}
+            <Animated.View style={{ transform: [{ scale: passagePillScale }] }}>
+              <TouchableOpacity
+                onPress={() => setPickerVisible(true)}
+                onPressIn={() => {
+                  if (!reduceMotion) {
+                    Animated.spring(passagePillScale, { toValue: 0.95, useNativeDriver: true, tension: 400, friction: 10 }).start();
+                  }
+                }}
+                onPressOut={() => {
+                  if (!reduceMotion) {
+                    Animated.spring(passagePillScale, { toValue: 1, useNativeDriver: true, tension: 350, friction: 10 }).start();
+                  }
+                }}
+                style={s.passagePill}
+                activeOpacity={0.85}
+                accessibilityRole="button"
+                accessibilityLabel="Escolher livro e capítulo"
+              >
+                <Text maxFontSizeMultiplier={1.3} style={s.passageText}>
+                  {chapterData?.bookName || currentBookInfo?.name || ''} {currentChapter}
+                </Text>
+                <Feather name="chevron-down" size={16} color={colors.amber.DEFAULT} />
+              </TouchableOpacity>
+            </Animated.View>
+          </View>
+        ) : (
+          <Text maxFontSizeMultiplier={1.3} style={s.wordmark} accessibilityRole="header">
+            ESCRITURAS
+          </Text>
+        )}
 
         {/* Ações à direita: Busca nas Escrituras, Versão da Bíblia (ACF, ARC, NVI) e Ajuste de fonte (AA) */}
         <View style={s.headerRight}>
@@ -473,6 +562,7 @@ export function BibliaScreen({ navigation, route }: Props) {
           <TouchableOpacity
             onPress={() => navigation?.navigate?.('Busca', { tab: 'escrituras' })}
             style={s.iconButton}
+            hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
             activeOpacity={0.7}
             accessibilityRole="button"
             accessibilityLabel="Buscar nas Escrituras"
@@ -486,6 +576,7 @@ export function BibliaScreen({ navigation, route }: Props) {
               onPress={() => setVersionModalVisible(true)}
               onLongPress={handleCycleVersion}
               style={s.versionButton}
+              hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
               activeOpacity={0.7}
               accessibilityRole="button"
               accessibilityLabel={`Versão da Bíblia: ${bibleVersion.toUpperCase()}. Toque para escolher entre ACF, ARC e NVI`}
@@ -494,23 +585,35 @@ export function BibliaScreen({ navigation, route }: Props) {
             </TouchableOpacity>
           </Animated.View>
 
-          {/* Quadrado de Ajuste de tamanho da letra (AA) */}
-          <Animated.View style={{ transform: [{ scale: fontScaleAnim }] }}>
-            <TouchableOpacity
-              onPress={handleToggleFontSize}
-              style={s.iconButton}
-              activeOpacity={0.7}
-              accessibilityRole="button"
-              accessibilityLabel="Alternar tamanho da letra"
-            >
-              <Text maxFontSizeMultiplier={1.3} style={s.fontSizeIconText}>AA</Text>
-            </TouchableOpacity>
-          </Animated.View>
+          {/* Quadrado de Ajuste de tamanho da letra (AA) — visível durante leitura */}
+          {isReading && (
+            <Animated.View style={{ transform: [{ scale: fontScaleAnim }] }}>
+              <TouchableOpacity
+                onPress={handleToggleFontSize}
+                style={s.iconButton}
+                hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                activeOpacity={0.7}
+                accessibilityRole="button"
+                accessibilityLabel="Alternar tamanho da letra"
+              >
+                <Text maxFontSizeMultiplier={1.3} style={s.fontSizeIconText}>AA</Text>
+              </TouchableOpacity>
+            </Animated.View>
+          )}
         </View>
       </View>
 
-      {/* ── Área de Leitura Bíblica ── */}
-      {loading ? (
+      {/* ── Área Principal: Índice de Livros/Capítulos OU Leitura Bíblica ── */}
+      {!isReading ? (
+        <BibleBookSelector
+          variant="inline"
+          isActive={!isReading}
+          currentBookSlug={currentBookSlug}
+          currentChapter={currentChapter}
+          onSelect={handleSelectPassage}
+          bottomInsetPadding={insets.bottom + 90}
+        />
+      ) : loading ? (
         <View style={s.loadingContainer}>
           <ActivityIndicator color={colors.amber.DEFAULT} size="small" />
           <Text style={s.loadingText}>Carregando Escrituras…</Text>
@@ -552,23 +655,25 @@ export function BibliaScreen({ navigation, route }: Props) {
           {
             bottom: insets.bottom + 12,
             opacity: barAnim,
-            transform: [
-              {
-                translateY: barAnim.interpolate({
-                  inputRange: [0, 1],
-                  outputRange: [60, 0],
-                }),
-              },
-            ],
+            transform: reduceMotion
+              ? []
+              : [
+                  {
+                    translateY: barAnim.interpolate({
+                      inputRange: [0, 1],
+                      outputRange: [60, 0],
+                    }),
+                  },
+                ],
           },
         ]}
         pointerEvents={selectedVerseNum !== null ? 'auto' : 'none'}
       >
         <View style={s.floatingLeft}>
-          <Text style={s.floatingRef} numberOfLines={1}>
+          <Text maxFontSizeMultiplier={1.3} style={s.floatingRef} numberOfLines={1}>
             {chapterData?.bookName} {chapterData?.chapter}:{selectedVerseNum}
           </Text>
-          <Text style={s.floatingSub} numberOfLines={1}>
+          <Text maxFontSizeMultiplier={1.3} style={s.floatingSub} numberOfLines={1}>
             {highlightSource === 'conexao' ? 'Passagem conectada' : 'Versículo selecionado'}
           </Text>
         </View>
@@ -578,18 +683,20 @@ export function BibliaScreen({ navigation, route }: Props) {
             <TouchableOpacity
               onPress={() => navigation.goBack()}
               style={s.returnMarcoBtn}
+              hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
               activeOpacity={0.8}
               accessibilityRole="button"
               accessibilityLabel="Voltar ao marco"
             >
               <Feather name="arrow-left" size={13} color={colors.amber.DEFAULT} />
-              <Text style={s.returnMarcoBtnText}>Voltar</Text>
+              <Text maxFontSizeMultiplier={1.3} style={s.returnMarcoBtnText}>Voltar</Text>
             </TouchableOpacity>
           )}
 
           <TouchableOpacity
             onPress={handleShareVerse}
             style={s.floatingIconBtn}
+            hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
             accessibilityRole="button"
             accessibilityLabel="Compartilhar versículo"
           >
@@ -599,12 +706,13 @@ export function BibliaScreen({ navigation, route }: Props) {
           <TouchableOpacity
             onPress={handleCreateMarcoFromVerse}
             style={s.createMarcoBtn}
+            hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
             activeOpacity={0.82}
             accessibilityRole="button"
             accessibilityLabel="Criar marco a partir do versículo"
           >
             <Feather name="bookmark" size={13} color={colors.text.onAmber} />
-            <Text style={s.createMarcoBtnText}>Criar Marco</Text>
+            <Text maxFontSizeMultiplier={1.3} style={s.createMarcoBtnText}>Criar Marco</Text>
           </TouchableOpacity>
 
           <TouchableOpacity
@@ -643,7 +751,7 @@ export function BibliaScreen({ navigation, route }: Props) {
         onSave={handleSaveNovoMarco}
         initialCategory="reflexao"
         initialBibleRef={
-          selectedVerseNum && chapterData
+          selectedVerseNum && chapterData && currentBookSlug && currentChapter !== null
             ? {
                 book: chapterData.bookName,
                 slug: currentBookSlug,
@@ -725,6 +833,28 @@ function getBibliaStyles(colors: ColorTokens, isDark: boolean) {
     maxWidth: 680,
     width: '100%',
     alignSelf: 'center',
+  },
+  headerLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing['2'],
+  },
+  backBooksBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: radius.sm,
+    backgroundColor: colors.bg.raised,
+    borderWidth: 1,
+    borderColor: colors.border.subtle,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  wordmark: {
+    color: colors.text.muted,
+    fontSize: typography.size.xs,
+    fontWeight: typography.weight.bold,
+    letterSpacing: 2.2,
+    fontFamily: Platform.OS === 'ios' ? 'Georgia' : 'serif',
   },
   passagePill: {
     flexDirection: 'row',
@@ -869,8 +999,10 @@ function getBibliaStyles(colors: ColorTokens, isDark: boolean) {
     gap: 4,
   },
   verseBullet: {
-    color: colors.amber.DEFAULT,
-    fontSize: 7,
+    width: 5,
+    height: 5,
+    backgroundColor: colors.amber.DEFAULT,
+    transform: [{ rotate: '45deg' }],
   },
   verseNumber: {
     color: colors.text.muted,
@@ -883,20 +1015,20 @@ function getBibliaStyles(colors: ColorTokens, isDark: boolean) {
     fontWeight: typography.weight.bold,
   },
   verseDimmedText: {
-    color: isDark ? '#656070' : colors.text.muted,
+    color: colors.text.muted,
   },
   verseContent: {
     flex: 1,
-    color: isDark ? '#D4CFDA' : colors.text.primary,
+    color: colors.text.primary,
     fontFamily: Platform.OS === 'ios' ? 'Georgia' : 'serif',
     letterSpacing: 0.1,
   },
   verseContentSelected: {
-    color: isDark ? '#FFFFFF' : colors.text.primary,
+    color: isDark ? colors.white : colors.text.primary,
     fontWeight: Platform.OS === 'ios' ? '500' : '600',
   },
   verseContentDimmed: {
-    color: isDark ? '#726D7C' : colors.text.muted,
+    color: colors.text.muted,
   },
   chapterNavRow: {
     flexDirection: 'row',
@@ -910,6 +1042,8 @@ function getBibliaStyles(colors: ColorTokens, isDark: boolean) {
   navBtn: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
+    minHeight: 44,
     gap: 6,
     paddingVertical: 8,
     paddingHorizontal: 12,

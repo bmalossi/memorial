@@ -6,7 +6,8 @@ import {
   Modal,
   TouchableOpacity,
   Platform,
-  TouchableWithoutFeedback,
+  Pressable,
+  ScrollView,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
@@ -37,116 +38,124 @@ export function VersionPickerModal({
       animationType="slide"
       onRequestClose={onClose}
     >
-      <TouchableWithoutFeedback onPress={onClose}>
-        <View style={s.overlay}>
-          <TouchableWithoutFeedback onPress={() => {}}>
-            <View
-              style={[
-                s.sheet,
-                {
-                  paddingBottom: Math.max(insets.bottom + 12, 28),
-                },
-              ]}
-            >
-              {/* Barra de arrasto visual */}
-              <View style={s.handle} />
+      <View style={s.overlay}>
+        <Pressable
+          style={StyleSheet.absoluteFill}
+          onPress={onClose}
+          accessibilityRole="button"
+          accessibilityLabel="Fechar seletor de versões"
+        />
+        <View
+          style={[
+            s.sheet,
+            {
+              paddingBottom: Math.max(insets.bottom + 12, 28),
+            },
+          ]}
+        >
+          {/* Barra de arrasto visual */}
+          <View style={s.handle} />
 
-              {/* Cabeçalho */}
-              <View style={s.header}>
-                <View style={s.headerTextWrap}>
-                  <Text style={s.title}>Versão da Bíblia</Text>
-                  <Text style={s.subtitle}>
-                    Selecione a tradução para leitura das Escrituras
-                  </Text>
-                </View>
-                <TouchableOpacity
-                  onPress={onClose}
-                  style={s.closeBtn}
-                  activeOpacity={0.7}
-                  accessibilityRole="button"
-                  accessibilityLabel="Fechar seletor de versões"
-                >
-                  <Feather name="x" size={20} color={colors.text.secondary} />
-                </TouchableOpacity>
-              </View>
-
-              {/* Lista de Versões */}
-              <View style={s.versionList}>
-                {BIBLE_VERSIONS.map((item) => {
-                  const isSelected = item.id === currentVersion;
-                  return (
-                    <TouchableOpacity
-                      key={item.id}
-                      onPress={() => {
-                        onSelectVersion(item.id);
-                        onClose();
-                      }}
-                      activeOpacity={0.8}
-                      style={[
-                        s.versionCard,
-                        isSelected && s.versionCardSelected,
-                      ]}
-                      accessibilityRole="radio"
-                      accessibilityState={{ checked: isSelected }}
-                      accessibilityLabel={`${item.label} - ${item.name}`}
-                    >
-                      {/* Badge da Sigla */}
-                      <View
-                        style={[
-                          s.badge,
-                          isSelected && s.badgeSelected,
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            s.badgeText,
-                            isSelected && s.badgeTextSelected,
-                          ]}
-                        >
-                          {item.label}
-                        </Text>
-                      </View>
-
-                      {/* Informações da Tradução */}
-                      <View style={s.cardBody}>
-                        <View style={s.titleRow}>
-                          <Text
-                            style={[
-                              s.versionName,
-                              isSelected && s.versionNameSelected,
-                            ]}
-                          >
-                            {item.name}
-                          </Text>
-                        </View>
-                        <Text style={s.versionDesc} numberOfLines={2}>
-                          {item.description}
-                        </Text>
-                      </View>
-
-                      {/* Indicador de Seleção */}
-                      <View
-                        style={[
-                          s.radio,
-                          isSelected && s.radioSelected,
-                        ]}
-                      >
-                        {isSelected && (
-                          <Feather
-                            name="check"
-                            size={14}
-                            color="#FFFFFF"
-                          />
-                        )}
-                      </View>
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
+          {/* Cabeçalho */}
+          <View style={s.header}>
+            <View style={s.headerTextWrap}>
+              <Text style={s.title}>Versão da Bíblia</Text>
+              <Text style={s.subtitle}>
+                Selecione a tradução para leitura das Escrituras
+              </Text>
             </View>
-          </TouchableWithoutFeedback>
+            <TouchableOpacity
+              onPress={onClose}
+              style={s.closeBtn}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              activeOpacity={0.7}
+              accessibilityRole="button"
+              accessibilityLabel="Fechar seletor de versões"
+            >
+              <Feather name="x" size={20} color={colors.text.secondary} />
+            </TouchableOpacity>
+          </View>
+
+          {/* Lista de Versões */}
+          <ScrollView
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={s.versionList}
+          >
+            {BIBLE_VERSIONS.map((item) => {
+              const isSelected = item.id === currentVersion;
+              return (
+                <TouchableOpacity
+                  key={item.id}
+                  onPress={() => {
+                    onSelectVersion(item.id);
+                    onClose();
+                  }}
+                  activeOpacity={0.8}
+                  style={[
+                    s.versionCard,
+                    isSelected && s.versionCardSelected,
+                  ]}
+                  accessibilityRole="radio"
+                  accessibilityState={{ checked: isSelected }}
+                  accessibilityLabel={`${item.label} - ${item.name}`}
+                >
+                  {/* Badge da Sigla */}
+                  <View
+                    style={[
+                      s.badge,
+                      isSelected && s.badgeSelected,
+                    ]}
+                  >
+                    <Text
+                      maxFontSizeMultiplier={1.3}
+                      style={[
+                        s.badgeText,
+                        isSelected && s.badgeTextSelected,
+                      ]}
+                    >
+                      {item.label}
+                    </Text>
+                  </View>
+
+                  {/* Informações da Tradução */}
+                  <View style={s.cardBody}>
+                    <View style={s.titleRow}>
+                      <Text
+                        maxFontSizeMultiplier={1.3}
+                        style={[
+                          s.versionName,
+                          isSelected && s.versionNameSelected,
+                        ]}
+                      >
+                        {item.name}
+                      </Text>
+                    </View>
+                    <Text style={s.versionDesc} numberOfLines={2}>
+                      {item.description}
+                    </Text>
+                  </View>
+
+                  {/* Indicador de Seleção */}
+                  <View
+                    style={[
+                      s.radio,
+                      isSelected && s.radioSelected,
+                    ]}
+                  >
+                    {isSelected && (
+                      <Feather
+                        name="check"
+                        size={14}
+                        color={colors.text.onAmber}
+                      />
+                    )}
+                  </View>
+                </TouchableOpacity>
+              );
+            })}
+          </ScrollView>
         </View>
-      </TouchableWithoutFeedback>
+      </View>
     </Modal>
   );
 }
@@ -157,7 +166,7 @@ function getStyles(colors: ColorTokens, isDark: boolean) {
   return StyleSheet.create({
     overlay: {
       flex: 1,
-      backgroundColor: 'rgba(0, 0, 0, 0.55)',
+      backgroundColor: colors.bg.overlay,
       justifyContent: 'flex-end',
     },
     sheet: {
@@ -170,6 +179,7 @@ function getStyles(colors: ColorTokens, isDark: boolean) {
       borderColor: colors.border.subtle,
       maxWidth: 560,
       width: '100%',
+      maxHeight: '85%',
       alignSelf: 'center',
       ...shadows.sheet,
     },
@@ -227,7 +237,7 @@ function getStyles(colors: ColorTokens, isDark: boolean) {
       gap: spacing['3'],
     },
     versionCardSelected: {
-      backgroundColor: isDark ? 'rgba(217, 119, 6, 0.12)' : 'rgba(217, 119, 6, 0.08)',
+      backgroundColor: colors.amber.muted,
       borderColor: colors.amber.DEFAULT,
     },
     badge: {
@@ -251,7 +261,7 @@ function getStyles(colors: ColorTokens, isDark: boolean) {
       letterSpacing: 0.5,
     },
     badgeTextSelected: {
-      color: '#FFFFFF',
+      color: colors.text.onAmber,
     },
     cardBody: {
       flex: 1,
