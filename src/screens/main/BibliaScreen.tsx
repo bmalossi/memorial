@@ -33,6 +33,7 @@ import { recordChapterView } from '../../lib/chapterReadingService';
 import { NovoRegistroSheet } from '../../components/memorial/NovoRegistroSheet';
 import { MemorialEntry } from '../../lib/types';
 import { saveUserMemorial } from '../../lib/memorialStore';
+import { openAncora } from '../../lib/ancoraBridge';
 import { attachAiConnectionsToMemorial } from '../../lib/aiConnectionService';
 import { VisualShareModal, VisualShareData } from '../../components/memorial/VisualShareModal';
 import { ConfirmModal } from '../../components/ui';
@@ -558,6 +559,17 @@ export function BibliaScreen({ navigation, route }: Props) {
 
         {/* Ações à direita: Busca nas Escrituras, Versão da Bíblia (ACF, ARC, NVI) e Ajuste de fonte (AA) */}
         <View style={s.headerRight}>
+          {/* Âncora da Fé: reabre a pergunta/retorno do dia */}
+          <TouchableOpacity
+            onPress={() => openAncora('icon')}
+            style={s.iconButton}
+            hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+            activeOpacity={0.7}
+            accessibilityRole="button"
+            accessibilityLabel="Âncora da Fé"
+          >
+            <Feather name="anchor" size={17} color={colors.text.secondary} />
+          </TouchableOpacity>
           {/* Botão de Busca nas Escrituras */}
           <TouchableOpacity
             onPress={() => navigation?.navigate?.('Busca', { tab: 'escrituras' })}

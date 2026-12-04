@@ -9,7 +9,7 @@ import { BuscaScreen } from '../screens/main/BuscaScreen';
 import { PerfilScreen } from '../screens/main/PerfilScreen';
 
 export type MainTabParamList = {
-  LinhaSagrada: undefined;
+  LinhaSagrada: { openNewMemory?: number } | undefined;
   Biblia: {
     book_slug?: string;
     chapter?: number;

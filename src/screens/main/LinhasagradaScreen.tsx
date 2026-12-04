@@ -49,6 +49,7 @@ import {
 } from '../../lib/memorialStore';
 import { attachAiConnectionsToMemorial } from '../../lib/aiConnectionService';
 import { searchMemorialEntries, SUGGESTED_THEMES } from '../../lib/searchService';
+import { openAncora } from '../../lib/ancoraBridge';
 import {
   fetchCurrentPastoralContact,
   evaluateCareTriage,
@@ -530,6 +531,14 @@ function ScreenHeader({
           <Feather name="search" size={17} color={colors.text.secondary} />
         </TouchableOpacity>
         <TouchableOpacity
+          onPress={() => openAncora('icon')}
+          style={[header.iconBtn, { backgroundColor: colors.bg.surface, borderColor: colors.border.DEFAULT }]}
+          accessibilityLabel="Âncora da Fé"
+          accessibilityRole="button"
+        >
+          <Feather name="anchor" size={17} color={colors.text.secondary} />
+        </TouchableOpacity>
+        <TouchableOpacity
           onPress={onAvatarPress}
           style={[header.avatar, { backgroundColor: colors.bg.raised, borderColor: colors.border.DEFAULT }]}
           accessibilityLabel="Perfil"
@@ -845,9 +854,9 @@ const item = StyleSheet.create({
   },
 });
 
-interface Props { navigation?: any }
+interface Props { navigation?: any; route?: any }
 
-export function LinhasagradaScreen({ navigation }: Props) {
+export function LinhasagradaScreen({ navigation, route }: Props) {
   const insets = useSafeAreaInsets();
   const { colors, isDark } = useTheme();
   const [entries, setEntries] = useState<MemorialEntry[]>([]);
@@ -865,6 +874,15 @@ export function LinhasagradaScreen({ navigation }: Props) {
   const [newlyCreatedId, setNewlyCreatedId] = useState<string | null>(null);
   const flatListRef = useRef<FlatList>(null);
   const keyboardHeight = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    if (route?.params?.openNewMemory) {
+      setEditingEntry(null);
+      setSheetInitialContent('');
+      setSheetVisible(true);
+      navigation?.setParams?.({ openNewMemory: undefined });
+    }
+  }, [route?.params?.openNewMemory, navigation]);
 
   // Acompanhamento preciso e instantâneo do teclado móvel (Android & iOS)
   useEffect(() => {

@@ -35,7 +35,10 @@ import {
   NotificationSettings,
   PRESET_TIMES,
   DEFAULT_NOTIFICATION_SETTINGS,
+  syncAncoraDailyPush,
+  cancelAncoraDailyPush,
 } from '../../lib/notificationService';
+import { getAncoraPushEnabled, setAncoraPushEnabled } from '../../lib/ancoraStore';
 import { AtalaiaContactModal } from '../../components/memorial/AtalaiaContactModal';
 import { PastoralContact } from '../../lib/atalaiaTypes';
 import { fetchCurrentPastoralContact } from '../../lib/atalaiaStore';
@@ -260,6 +263,28 @@ export function PerfilScreen({ navigation }: Props) {
       });
     } finally {
       setIsSyncingManual(false);
+    }
+  };
+
+  const [ancoraPush, setAncoraPush] = useState(true);
+  useEffect(() => {
+    getAncoraPushEnabled().then(setAncoraPush);
+  }, []);
+
+  const handleToggleAncoraPush = async (val: boolean) => {
+    if (!val) {
+      await setAncoraPushEnabled(false);
+      await cancelAncoraDailyPush();
+      setAncoraPush(false);
+      return;
+    }
+    const granted = await requestNotificationPermission();
+    await setAncoraPushEnabled(true);
+    setAncoraPush(true);
+    if (granted) {
+      await syncAncoraDailyPush();
+    } else {
+      Alert.alert('Permissão necessária', 'Para receber a pergunta da manhã, autorize as notificações nas configurações do seu celular. A pergunta continua aparecendo dentro do app.');
     }
   };
 
@@ -577,6 +602,26 @@ export function PerfilScreen({ navigation }: Props) {
           <Text maxFontSizeMultiplier={1.3} style={s.sectionHeader}>LEMBRETES DE FÉ & NOTIFICAÇÕES</Text>
 
           <View style={s.groupedCard}>
+            {/* Linha 0: Pergunta da manhã (Âncora da Fé, 7h30) */}
+            <View style={s.rowItem}>
+              <View style={s.rowLabelWrap}>
+                <Feather name="anchor" size={16} color={ancoraPush ? colors.amber.DEFAULT : colors.text.secondary} />
+                <View style={s.rowTextCol}>
+                  <Text maxFontSizeMultiplier={1.3} style={s.rowLabel}>Pergunta da manhã</Text>
+                  <Text style={s.rowSublabel}>Aviso às 7h30. Desligar não tira a pergunta do app</Text>
+                </View>
+              </View>
+              <View style={s.switchWrap}>
+                <Switch
+                  value={ancoraPush}
+                  onValueChange={handleToggleAncoraPush}
+                  trackColor={{ false: colors.bg.raised, true: colors.amber.DEFAULT }}
+                  thumbColor={ancoraPush ? colors.text.onAmber : colors.text.muted}
+                />
+              </View>
+            </View>
+            <View style={s.rowDivider} />
+
             {/* Linha 1: Switch Lembrete Diário */}
             <View style={s.rowItem}>
               <View style={s.rowLabelWrap}>

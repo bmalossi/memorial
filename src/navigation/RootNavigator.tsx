@@ -18,10 +18,12 @@ import {
   setupNotificationChannel,
   setNotificationNavigationHandler,
   subscribeToNotificationResponse,
+  syncAncoraDailyPush,
 } from '../lib/notificationService';
 import * as Notifications from 'expo-notifications';
 import { fetchUserMemorials } from '../lib/memorialStore';
 import { GlobalAtalaiaCrisisModal } from '../components/memorial/GlobalAtalaiaCrisisModal';
+import { AncoraGate } from '../components/memorial/AncoraGate';
 import { triggerGlobalAtalaiaCrisis } from '../lib/atalaiaCrisisManager';
 
 export type AuthStackParamList = {
@@ -150,6 +152,12 @@ export function RootNavigator() {
     };
   }, []);
 
+  // Mantém o push local das 7h30 da Âncora alinhado à preferência salva (só se a permissão já existe).
+  const hasSession = !!session;
+  useEffect(() => {
+    if (hasSession) syncAncoraDailyPush().catch(() => {});
+  }, [hasSession]);
+
   if (loading) {
     return (
       <View style={[s.splashRoot, { backgroundColor: colors.bg.base }]}>
@@ -190,6 +198,20 @@ export function RootNavigator() {
           )}
         </RootStack.Navigator>
       </NavigationContainer>
+
+      {/* ── Âncora da Fé: pergunta do dia, tela cheia (não é modal) ── */}
+      {isAuthenticated && (
+        <AncoraGate
+          onOpenCreateMemory={() => {
+            if (navigationRef.isReady()) {
+              navigationRef.navigate('Main', {
+                screen: 'LinhaSagrada',
+                params: { openNewMemory: Date.now() },
+              });
+            }
+          }}
+        />
+      )}
 
       {/* ── Modal Global de Acolhimento e Apoio à Vida (Atalaia) ── */}
       <GlobalAtalaiaCrisisModal />

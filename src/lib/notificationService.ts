@@ -6,6 +6,9 @@ import { supabase } from './supabase';
 import { MemorialEntry } from './types';
 import { fetchUserMemorials } from './memorialStore';
 import { logger } from './logger';
+import { ANCORA_PUSH_TEXT, ANCORA_PUSH_HOUR, ANCORA_PUSH_MINUTE } from './ancoraLogic';
+import { getAncoraPushEnabled } from './ancoraStore';
+import { openAncora } from './ancoraBridge';
 
 // Suprime alertas e avisos específicos do Expo Go para push remoto no Android
 LogBox.ignoreLogs([
@@ -448,6 +451,61 @@ export async function scheduleAtalaiaCrisisNotification(options: {
   }
 }
 
+// ─── 6b. Push diário da Âncora da Fé (7h30, texto genérico) ───────────────────
+
+const NOTIFICATION_IDENTIFIER_ANCORA = 'memorial_ancora_daily';
+
+/**
+ * Agenda o push local diário da Âncora. Texto exato aprovado, sem conteúdo de memória.
+ * Independente do Lembrete Diário de Fé existente.
+ */
+export async function scheduleAncoraDailyPush(): Promise<boolean> {
+  try {
+    const hasPerm = await checkNotificationPermission();
+    if (!hasPerm) return false;
+
+    await setupNotificationChannel();
+    await cancelAncoraDailyPush();
+
+    await Notifications.scheduleNotificationAsync({
+      identifier: NOTIFICATION_IDENTIFIER_ANCORA,
+      content: {
+        title: 'Memorial',
+        body: ANCORA_PUSH_TEXT,
+        sound: 'default',
+        color: '#D9B463',
+        data: { type: 'ancora_daily' },
+      },
+      trigger: {
+        type: Notifications.SchedulableTriggerInputTypes.DAILY,
+        hour: ANCORA_PUSH_HOUR,
+        minute: ANCORA_PUSH_MINUTE,
+        ...(isRunningInExpoGo() ? {} : { channelId: MEMORIAL_CHANNEL_ID }),
+      },
+    });
+    return true;
+  } catch (err: any) {
+    logger.log('[NotificationService] Falha ao agendar push da Âncora:', err?.message || err);
+    return false;
+  }
+}
+
+export async function cancelAncoraDailyPush(): Promise<void> {
+  try {
+    await Notifications.cancelScheduledNotificationAsync(NOTIFICATION_IDENTIFIER_ANCORA);
+  } catch {}
+}
+
+/** Sincroniza o agendamento com a preferência salva (chamado ao iniciar o app logado). */
+export async function syncAncoraDailyPush(): Promise<void> {
+  const enabled = await getAncoraPushEnabled();
+  if (enabled) {
+    await scheduleAncoraDailyPush();
+  } else {
+    await cancelAncoraDailyPush();
+  }
+}
+
 // ─── 7. Listener de Toque na Notificação ──────────────────────────────────────
 
 type NotificationTapHandler = (entryId: string) => void;
@@ -470,6 +528,11 @@ export function subscribeToNotificationResponse(): () => void {
       } catch (e) {
         logger.log('[NotificationService] Erro ao acionar modal de crise via notificação:', e);
       }
+      return;
+    }
+
+    if (data?.type === 'ancora_daily') {
+      openAncora('push');
       return;
     }
 
