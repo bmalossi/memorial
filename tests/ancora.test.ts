@@ -13,6 +13,33 @@ import {
   shouldAskToday,
 } from '../src/lib/ancoraLogic';
 import type { JevCategory, MemorialEntry } from '../src/lib/types';
+import { lightColors, darkColors } from '../src/theme/tokens';
+
+function hexToRgb(hex: string): [number, number, number] {
+  const clean = hex.replace('#', '');
+  return [
+    parseInt(clean.slice(0, 2), 16),
+    parseInt(clean.slice(2, 4), 16),
+    parseInt(clean.slice(4, 6), 16),
+  ];
+}
+
+function relativeLuminance(hex: string): number {
+  const toLin = (c: number) => {
+    const s = c / 255;
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  };
+  const [r, g, b] = hexToRgb(hex).map(toLin);
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+function contrastRatio(hex1: string, hex2: string): number {
+  const l1 = relativeLuminance(hex1);
+  const l2 = relativeLuminance(hex2);
+  const lighter = Math.max(l1, l2);
+  const darker = Math.min(l1, l2);
+  return (lighter + 0.05) / (darker + 0.05);
+}
 
 const NOW = new Date('2026-12-04T12:00:00');
 const daysAgo = (n: number) => new Date(NOW.getTime() - n * 86400000).toISOString();
@@ -183,5 +210,71 @@ describe('Âncora da Fé: invariantes de teologia e privacidade (código-fonte)'
     assert.match(gate, /onOpenCreateMemory && \(/);
     assert.match(gate, /onOpenCreateMemory\(\);/);
     assert.match(gate, /Registrar memória/);
+  });
+
+  it('usa Modal nativo com onRequestClose={handleHardwareBack} e importantForAccessibility="yes"', () => {
+    assert.match(gate, /<Modal[\s\S]*onRequestClose=\{handleHardwareBack\}/);
+    assert.match(gate, /importantForAccessibility="yes"/);
+  });
+
+  it('handlePick possui trava contra toque duplo (pickingRef.current)', () => {
+    const match = gate.match(/const handlePick = async \(state: AncoraState\) => \{[\s\S]*?\n  \};/);
+    assert.ok(match, 'handlePick deve existir em AncoraGate.tsx');
+    assert.match(match[0], /if \(pickingRef\.current\) return;/);
+    assert.match(match[0], /pickingRef\.current = true;/);
+    assert.match(match[0], /pickingRef\.current = false;/);
+  });
+
+  it('avisos do Sinal de Cuidado anunciam mudanças com accessibilityLiveRegion="polite"', () => {
+    const matches = gate.match(/accessibilityLiveRegion="polite"/g) ?? [];
+    assert.equal(matches.length, 4);
+  });
+
+  it('Switch de Pergunta da manhã em PerfilScreen possui accessibilityLabel', () => {
+    const perfil = readFileSync('src/screens/main/PerfilScreen.tsx', 'utf8');
+    assert.match(perfil, /accessibilityLabel="Pergunta da manhã, aviso às 7h30"/);
+  });
+
+  it('adapta para tablets, dobráveis e paisagem com ScrollView na pergunta, insets horizontais e maxWidth 560', () => {
+    assert.match(gate, /paddingLeft:\s*insets\.left/);
+    assert.match(gate, /paddingRight:\s*insets\.right/);
+    assert.match(gate, /maxWidth:\s*560/);
+    assert.match(gate, /<ScrollView[\s\S]*?contentContainerStyle=\{s\.questionBody\}/);
+  });
+
+  it('usa amber.dark no tema claro para fallbackLinkText, verseRef e carePrimary com contraste >= 4,5:1', () => {
+    assert.match(gate, /const accent = isDark \? colors\.amber\.DEFAULT : colors\.amber\.dark;/);
+    assert.match(gate, /fallbackLinkText:[^}]*color:\s*accent/);
+    assert.match(gate, /verseRef:[^}]*color:\s*accent/);
+    assert.match(gate, /carePrimary:[\s\S]*?backgroundColor:\s*accent/);
+
+    const lightTextContrast = contrastRatio(lightColors.amber.dark, lightColors.bg.base);
+    const lightBtnContrast = contrastRatio(lightColors.text.onAmber, lightColors.amber.dark);
+    const darkTextContrast = contrastRatio(darkColors.amber.DEFAULT, darkColors.bg.base);
+    assert.ok(lightTextContrast >= 4.5, `Esperado >= 4.5, obtido ${lightTextContrast.toFixed(2)}`);
+    assert.ok(lightBtnContrast >= 4.5, `Esperado >= 4.5, obtido ${lightBtnContrast.toFixed(2)}`);
+    assert.ok(darkTextContrast >= 4.5, `Esperado >= 4.5, obtido ${darkTextContrast.toFixed(2)}`);
+  });
+
+  it('padroniza maxFontSizeMultiplier={1.3} e migra todos os fontSize literais para typography.size', () => {
+    assert.equal(/fontSize:\s*\d+/.test(gate), false, 'Não deve haver fontSize numérico literal em AncoraGate.tsx');
+    const textTags = gate.match(/<Text[\s\S]*?>/g) ?? [];
+    assert.ok(textTags.length > 0);
+    for (const tag of textTags) {
+      assert.match(tag, /maxFontSizeMultiplier=\{1\.3\}/);
+    }
+  });
+
+  it('botão da Âncora na Linha Sagrada tem hitSlop de 6px e PerfilScreen usa ConfirmModal (setSyncInfoModal) na permissão negada', () => {
+    const linha = readFileSync('src/screens/main/LinhasagradaScreen.tsx', 'utf8');
+    const ancoraBtnMatch = linha.match(/onPress=\{\(\) => openAncora\('icon'\)\}[\s\S]*?accessibilityRole="button"/);
+    assert.ok(ancoraBtnMatch, 'Botão da Âncora deve existir em LinhasagradaScreen.tsx');
+    assert.match(ancoraBtnMatch[0], /hitSlop=\{\{\s*top:\s*6,\s*bottom:\s*6,\s*left:\s*6,\s*right:\s*6\s*\}\}/);
+
+    const perfil = readFileSync('src/screens/main/PerfilScreen.tsx', 'utf8');
+    const toggleMatch = perfil.match(/const handleToggleAncoraPush = async \(val: boolean\) => \{[\s\S]*?\n  \};/);
+    assert.ok(toggleMatch, 'handleToggleAncoraPush deve existir em PerfilScreen.tsx');
+    assert.match(toggleMatch[0], /setSyncInfoModal\(/);
+    assert.equal(/Alert\.alert/.test(toggleMatch[0]), false);
   });
 });

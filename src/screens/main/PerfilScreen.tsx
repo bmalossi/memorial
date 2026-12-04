@@ -284,7 +284,13 @@ export function PerfilScreen({ navigation }: Props) {
     if (granted) {
       await syncAncoraDailyPush();
     } else {
-      Alert.alert('Permissão necessária', 'Para receber a pergunta da manhã, autorize as notificações nas configurações do seu celular. A pergunta continua aparecendo dentro do app.');
+      setSyncInfoModal({
+        visible: true,
+        title: 'Permissão Necessária',
+        message: 'Para receber a pergunta da manhã, autorize as notificações nas configurações do seu celular. A pergunta continua aparecendo dentro do app.',
+        icon: 'bell-off',
+        destructive: true,
+      });
     }
   };
 
@@ -608,7 +614,7 @@ export function PerfilScreen({ navigation }: Props) {
                 <Feather name="anchor" size={16} color={ancoraPush ? colors.amber.DEFAULT : colors.text.secondary} />
                 <View style={s.rowTextCol}>
                   <Text maxFontSizeMultiplier={1.3} style={s.rowLabel}>Pergunta da manhã</Text>
-                  <Text style={s.rowSublabel}>Aviso às 7h30. Desligar não tira a pergunta do app</Text>
+                  <Text maxFontSizeMultiplier={1.3} style={s.rowSublabel}>Aviso às 7h30. Desligar não tira a pergunta do app</Text>
                 </View>
               </View>
               <View style={s.switchWrap}>
@@ -617,6 +623,9 @@ export function PerfilScreen({ navigation }: Props) {
                   onValueChange={handleToggleAncoraPush}
                   trackColor={{ false: colors.bg.raised, true: colors.amber.DEFAULT }}
                   thumbColor={ancoraPush ? colors.text.onAmber : colors.text.muted}
+                  accessibilityRole="switch"
+                  accessibilityLabel="Pergunta da manhã, aviso às 7h30"
+                  accessibilityHint="Ativa ou desativa a notificação diária da Âncora da Fé"
                 />
               </View>
             </View>

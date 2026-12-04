@@ -533,6 +533,7 @@ function ScreenHeader({
         <TouchableOpacity
           onPress={() => openAncora('icon')}
           style={[header.iconBtn, { backgroundColor: colors.bg.surface, borderColor: colors.border.DEFAULT }]}
+          hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
           accessibilityLabel="Âncora da Fé"
           accessibilityRole="button"
         >
